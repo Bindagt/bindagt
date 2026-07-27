@@ -1,0 +1,10 @@
+{
+  "name": "bindagt-example-agent-to-agent",
+  "private": true,
+  "type": "module",
+  "scripts": { "demo": "node demo.mjs" },
+  "dependencies": {
+    "bindagt": "^0.2.0",
+    "@bindagt/openai": "^0.1.0"
+  }
+}
