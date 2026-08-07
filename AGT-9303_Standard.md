@@ -1,10 +1,14 @@
 # AGT-9303
 ## Agent Identity Standard
 
-> **Versión:** 1.4.2
+> **Versión:** 1.7.1
 > **Estado:** Draft — Request for Adoption
 > **Repositorio canónico:** github.com/bindagt/bindagt
 > **URL de referencia:** bindagt.com/agt9303
+> **Cambios v1.7.1:** **Aclaración, sin cambio de protocolo.** §9 y §7.3 advierten ahora de que una `controlKey` no exportable —un Passkey— es incompatible con §7.3: el agente firma cada petición desde un servidor, donde no hay autenticador ni nadie que autorice. La tabla de §9 recomendaba Passkeys como `controlKey` por EIP-7212 sin señalar esta consecuencia, y la implementación de referencia los acuñaba en el registro web, produciendo dominios que nunca podrían probar posesión. Añadida la recomendación de usar claves exportables (`keyType: 0`, secp256k1, la rama que el contrato verifica con `ecrecover`) y la vía de rotación por `initiateTransfer` para dominios ya afectados. No cambia ningún requisito normativo: v1.7 ya exigía la firma; lo que faltaba era decir qué clase de clave puede producirla.
+
+> **Cambios v1.7:** **§7.3 nueva — prueba de posesión del portador, OBLIGATORIA.** Hasta aquí el estándar respondía "¿de quién es este agente?" pero no "¿es su dueño quien me llama?": el documento es público por diseño (`verify_url` sin autenticación), y un documento público no es una credencial — cualquiera puede descargarlo y presentarlo. Desde v1.7 una presentación **DEBE** acompañarse de una firma [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421) sobre la petición, con `keyid` = `agent_id`, ventana `expires` de 60 s y `nonce` obligatorio. Se declara **obligatoria y no recomendada** a propósito: una garantía opcional no es una garantía, y ese es precisamente el defecto que este estándar señala en otros. No se define formato de firma propio. §7.3.3 declara la caché de nonces RECOMENDADA y explica con precisión qué queda expuesto sin ella. §7.3.4 acota qué NO demuestra. §9 añade RFC 9421 a la tabla de interoperabilidad. §11 explica que la transición se resuelve por versión declarada, nunca relajando el requisito. §13 añade la entrada 1.7. **Nota importante:** 1.5 (firma del emisor) y 1.7 resuelven problemas distintos — 1.5 demuestra que BindAgt emitió el documento, 1.7 demuestra que quien lo presenta es su dueño; ninguna sustituye a la otra.
+
 > **Cambios v1.4.2:** §5 añade el sexto estado de dominio `transfer_expired` (L1 status 5, `Smart_Contract_L1_Spec.md` §4/§8 — Time-Lock de transferencia expirado sin `finalizeTransfer` ni `cancelTransfer`). Existía en el contrato desde antes de v1.2 pero nunca se documentó en el estándar; detectado como contradicción real durante la Fase 1 de `Guia_Ejecucion_Fases_AGT9303_Plugin.md` (la API devolvía este valor sin que el estándar lo definiera). §4.3 `domain_status` amplía su lista de valores válidos para incluirlo. No es v1.5 — ese número ya está reservado en la hoja de ruta (§13) para la firma EIP-712 del emisor; este es un parche de documentación de un estado que el contrato ya emitía.
 > **Cambios v1.4.1:** §4.2 `agent_type` inmutabilidad en v1: el tipo (public/private/ephemeral) se define al anclar (`anchorAgent`) y no puede cambiarse. Para cambiar tipo, crear nuevo agente.
 > **Cambios v1.4:** §6 ampliado: soporte de dominios internacionalizados (IDN) en el `agent_id`. El identificador canónico usa siempre Punycode. La representación legible incluye ambas formas: Punycode primero, Unicode entre paréntesis. Ejemplos válidos e inválidos actualizados. Campo `domain` en §4.2 aclarado: siempre Punycode para IDN. §13 hoja de ruta corregida: v1.4 = IDN, no multi-wallet. §4.3 `verify_url` matizado: sin auth pero con rate limiting razonable; derecho a verificar siempre en L1. §7 "Forma rápida" matizada: límites de API ≠ derecho a verificar. §6 ejemplos IDN actualizados. §12 nota M-07: TLD no-ICANN lista centralizada en `config/blocked-tlds.json`. §13 hoja de ruta v1.4 = IDN, v1.5 = firma EIP-712, multi-wallet pospuesto.
@@ -383,6 +387,66 @@ No hay proceso de certificación en v1. Un dominio verificado en BindAgt es auto
 
 ---
 
+### 7.3 Prueba de posesión (v1.7 — OBLIGATORIA)
+
+Todo lo anterior en esta sección responde a *"¿de quién es este agente?"*. No responde a *"¿es su dueño quien me está llamando?"*. El documento AGT-9303 es público por diseño — `verify_url` lo sirve sin autenticación, y eso es lo que hace la verificación gratuita y sin permiso. Un documento público **no es una credencial**: cualquiera puede descargarlo y presentarlo.
+
+Desde v1.7, presentar una identidad AGT-9303 en una petición **REQUIERE** acompañarla de una firma de posesión. Una presentación sin firma **no es una presentación v1.7 válida**.
+
+> **Por qué OBLIGATORIA y no recomendada.** Otros estándares del espacio dejan la firma como *SHOULD*, y el resultado es que en la práctica no se firma y no se verifica: una garantía opcional no es una garantía. AGT-9303 no repite esa elección. La compatibilidad con implementaciones anteriores se resuelve por **versión declarada** (§11), no debilitando el requisito.
+
+> **⚠️ Requisito previo sobre la `controlKey`: debe ser exportable.** El agente firma cada petición saliente desde un servidor, sin nadie presente. Una `controlKey` cuya clave privada no pueda salir de su dispositivo — señaladamente un **Passkey** — no puede cumplir esta sección, por muy correcta que sea en todo lo demás. Ver el aviso de §9 (EIP-7212) para el detalle y la vía de rotación.
+
+#### 7.3.1 Mecanismo — RFC 9421
+
+La firma **DEBE** seguir [RFC 9421 — HTTP Message Signatures](https://www.rfc-editor.org/rfc/rfc9421). AGT-9303 no define un formato propio de firma: RFC 9421 ya especifica la firma de una petición HTTP y su protección contra repetición, y es el mecanismo sobre el que converge este espacio (Cloudflare Web Bot Auth, Visa Trusted Agent Protocol).
+
+**Componentes cubiertos — todos OBLIGATORIOS:**
+
+| Componente | Qué impide |
+|---|---|
+| `@method` | que una firma de un `GET` se reutilice en un `DELETE` |
+| `@target-uri` | que se reutilice contra otro endpoint u otro host |
+| `content-digest` (si hay cuerpo) | que se sustituya el cuerpo bajo una firma válida |
+| `agt-identity` | que la firma se despegue de la identidad que reclama |
+
+**Parámetros de firma:**
+
+| Parámetro | Valor | Obligatorio |
+|---|---|---|
+| `keyid` | el `agent_id`, p. ej. `agt://acme.com/soporte` | Sí |
+| `created` | unix segundos | Sí |
+| `expires` | `created + 60` | Sí |
+| `nonce` | aleatorio, único por firma | Sí |
+| `alg` | según el `keyType` registrado: `ecdsa-p256-sha256` (keyType 1) o su equivalente secp256k1 (keyType 0) | Sí |
+
+**La ventana `expires` es de 60 segundos.** Suficiente para desfase de reloj y enlaces lentos; corto para que una firma capturada deje de valer casi de inmediato.
+
+**`keyid` es la unión entre ambos estándares.** RFC 9421 lo usa para indicar con qué clave verificar; aquí nombra una identidad AGT-9303, y el registro responde con la clave **y con desde cuándo esa clave es de ese dominio** (§7.3.2, paso 3). Esa segunda mitad es lo que una firma por sí sola no puede aportar nunca.
+
+#### 7.3.2 Orden de verificación
+
+Un verificador **DEBE** ejecutar estos pasos, y **DEBE** rechazar en el primero que falle:
+
+1. Leer `Signature-Input` / `Signature`; extraer `keyid`.
+2. Rechazar si `expires` ya pasó, o si `created` está en el futuro.
+3. Resolver `keyid` en el registro → `controlKey`, `keyType`, estado del dominio y `lastControlKeyChangeAt`.
+4. Rechazar si el dominio no está `active` ni `transfer_pending`.
+5. Verificar la firma sobre los componentes cubiertos con la clave del registro. **La clave DEBE proceder del registro, nunca del propio mensaje** — una clave incrustada en el mensaje es autoafirmada y un atacante que reescribe el mensaje reescribe la clave junto a él.
+6. Rechazar si el `nonce` ya se había visto (RECOMENDADO, ver abajo).
+
+#### 7.3.3 Caché de nonces — RECOMENDADO, no obligatorio
+
+Sin caché de nonces vistos, una firma capturada puede repetirse **para el mismo método, la misma URI y el mismo cuerpo** hasta que expire. Con los componentes cubiertos de §7.3.1 y una ventana de 60 segundos, ese ataque es estrecho, pero **no es nulo**.
+
+Se declara RECOMENDADO y no obligatorio porque impone estado al verificador, que puede no querer asumirlo. Este estándar prefiere decirlo con precisión antes que insinuar una hermeticidad que no entrega.
+
+#### 7.3.4 Qué NO demuestra
+
+La firma de posesión demuestra que quien envía la petición controla la clave privada del dominio. **No** demuestra intención, autorización interna, ni que el agente actúe dentro del mandato de su dueño. Delegación entre agentes es materia de v2.0 (§13).
+
+---
+
 ## 8. Documento completo — Ejemplo real
 
 **Apple, agente público (oracle BindAgt):**
@@ -536,7 +600,18 @@ AGT-9303 no reemplaza estándares existentes. Define una capa de presentación e
 | **OpenID Connect** | BindAgt puede actuar como OpenID Provider. No hay conflicto. |
 | **ICAO 9303** | Inspiración conceptual. AGT-9303 adopta la filosofía de zonas de datos estandarizadas y legibles por máquina universal. |
 | **EIP-712** | Mecanismo de firma compatible para verificación criptográfica del documento completo. |
-| **EIP-7212** | Precompilado P-256 nativo de Ethereum (Pectra, 2025). Permite verificar on-chain firmas de Passkeys/WebAuthn, lo que en el protocolo BindAgt habilita el uso de Passkeys como `controlKey` sin custodia centralizada. AGT-9303 es agnóstico al `keyType` del emisor. |
+| **RFC 9421 (HTTP Message Signatures)** | Mecanismo **obligatorio** de la prueba de posesión desde v1.7 (§7.3). AGT-9303 no define formato de firma propio. Su campo `keyid` nombra un `agent_id`, que es el punto exacto donde ambos estándares se unen: RFC 9421 aporta la firma sobre la petición, AGT-9303 aporta de quién es la clave y desde cuándo. |
+| **EIP-7212** | Precompilado P-256 nativo de Ethereum (Pectra, 2025). Permite verificar on-chain firmas de Passkeys/WebAuthn. AGT-9303 es agnóstico al `keyType` del emisor. **⚠️ Una `controlKey` que sea un Passkey es incompatible con §7.3 — ver el aviso de abajo.** |
+
+> **⚠️ Una `controlKey` no exportable no puede cumplir §7.3.** Añadido 2026-08-07, tras descubrirlo en la implementación de referencia.
+>
+> Un Passkey es atractivo como `controlKey`: resistente a phishing, sin custodia centralizada, y verificable on-chain gracias a EIP-7212. Pero su mitad privada **no puede salir del autenticador**, y §7.3 exige que el agente firme **cada petición saliente** desde un servidor, donde no hay autenticador ni nadie presente para autorizar la operación. Las dos cosas son mutuamente excluyentes: un dominio cuya `controlKey` sea un Passkey **nunca podrá probar posesión**, por mucho que el resto del estándar se cumpla.
+>
+> Esto no es un defecto de los Passkeys ni de EIP-7212. Es que la custodia no exportable y la firma automatizada del lado del servidor resuelven problemas distintos, y §7.3 necesita la segunda.
+>
+> **Recomendación para implementadores:** la `controlKey` de un dominio que vaya a operar agentes debe ser una clave **exportable** en custodia del titular — un fichero cifrado, un HSM que exponga una operación de firma, o un KMS. La implementación de referencia usa `secp256k1` (`keyType: 0`) cifrado con contraseña, por dos razones: es exportable, y es la rama que el contrato verifica con `ecrecover` sobre una firma plana. En el contrato de referencia esto no es una convención sino una restricción: `_verifySignature` trata `keyType: 1` como WebAuthn y decodifica la firma como una estructura `WebAuthnAuth`, de modo que una clave P-256 guardada en un fichero **no podría firmar ni siquiera un `cancelTransfer`**. Quien despliegue su propio contrato es libre de tratar `keyType: 1` como firma plana; el estándar no lo prescribe.
+>
+> **Si ya tienes un dominio registrado con un Passkey como `controlKey`**, la salida es rotar a una clave exportable mediante el flujo de transferencia (`initiateTransfer`), que reprueba el control del DNS y aplica el time-lock de 72 horas. El Passkey sigue siendo válido para autenticación de sesión y para operaciones interactivas como `cancelTransfer`; lo que no puede es firmar el tráfico de un agente.
 
 ---
 
@@ -581,9 +656,14 @@ AGT-9303 sigue semver. El campo `protocol` incluye la versión mayor y menor.
 | 1.2.x | `"AGT-9303:1.2"` | Retrocompatible con 1.1 (estado `transfer_pending` añadido a los valores válidos de `domain_status`) |
 | 1.3.x | `"AGT-9303:1.3"` | Retrocompatible con 1.2 (tipo `"ephemeral"` añadido a `agent_type`; campos `expires_at`, `delegation_sig`, `scope` añadidos a `verification` exclusivamente para ese tipo; receptores que no reconocen `"ephemeral"` deben rechazarlo) |
 | 1.4.x | `"AGT-9303:1.4"` | Retrocompatible con 1.3 (soporte IDN: `agent_id` y `domain` en Punycode canónico; representación Unicode entre paréntesis como display únicamente) |
+| 1.7.x | `"AGT-9303:1.7"` | **Añade §7.3, prueba de posesión OBLIGATORIA.** Un documento sigue siendo legible por consumidores anteriores, pero una *presentación* v1.7 sin firma de posesión no es válida. Ver la nota de transición debajo. |
 | 2.0.0 | `"AGT-9303:2.0"` | Potencialmente breaking |
 
 Los consumidores deben verificar el campo `protocol` antes de procesar el documento. Un consumidor de v1.2 que reciba un documento v1.3 con `agent_type: "ephemeral"` debe rechazarlo — comportamiento seguro por defecto ante tipo desconocido.
+
+**Transición a v1.7 — se resuelve por versión, no debilitando el requisito.** Dentro de v1.7 la firma es obligatoria y no admite excepción. Las presentaciones anteriores a v1.7 no la llevan porque el mecanismo no existía; un verificador que recibe una presentación `1.4` sabe que precede a §7.3 y **DEBE** tratarla como *identificada pero no probada* — sabe de quién es el agente, no sabe quién se lo está presentando. Un verificador **PUEDE** exigir un suelo de versión y rechazar todo lo anterior a `1.7`, y **DEBERÍA** hacerlo en cuanto sus contrapartes hayan migrado.
+
+Esto es deliberado: el requisito no se relaja para acomodar lo viejo. Lo viejo se identifica como viejo.
 
 ---
 
@@ -595,6 +675,12 @@ Los consumidores deben verificar el campo `protocol` antes de procesar el docume
 - Endpoint de verificación: `api.bindagt.com/v1/verify/{onchain_hash}`
 - Contrato Maestro: Ethereum **mainnet**, desplegado y verificado — [`0x680db4533ef1fdc99bfedd441351d56012e0e7c9`](https://etherscan.io/address/0x680db4533ef1fdc99bfedd441351d56012e0e7c9)
 - Anclaje de agentes: directamente en Ethereum L1 vía oracle, sin capas L2 intermedias.
+
+> **Estado de §7.3 en la implementación de referencia (2026-07-29): IMPLEMENTADO en el SDK, PENDIENTE DE PUBLICAR.** `presentAs()` firma cada petición saliente y `verifyIdentityGuardrail()` exige y comprueba la firma por defecto (`requirePossession`, por defecto `true`). Las primitivas RFC 9421 viven en el SDK (`packages/sdk/src/httpSignature.ts`), no en el plugin, para que cualquier implementación de AGT-9303 pueda usarlas.
+>
+> **Lo que falta para que sea real para un cliente:** publicar `bindagt` y `@bindagt/openai` en npm con estos cambios. Hasta entonces sigue en el repositorio, no en manos de nadie.
+>
+> Verificado de punta a punta contra un límite HTTP real (`packages/plugin-openai/src/e2e.test.ts`): un documento auténtico presentado **sin firma** es rechazado, y una firma capturada y reproducida **contra otro endpoint** también. El dueño legítimo pasa y el resultado declara `possessionProven: true`.
 
 El uso de BindAgt no es obligatorio para adoptar AGT-9303. Cualquier sistema que verifique dominios DNS y ancle hashes en Ethereum L1 puede emitir documentos AGT-9303 válidos.
 
@@ -611,10 +697,11 @@ El uso de BindAgt no es obligatorio para adoptar AGT-9303. Cualquier sistema que
 | **1.4.1** | **Inmutabilidad `agent_type` en v1**: el tipo (public/private/ephemeral) se define al anclar (`anchorAgent`) y no puede cambiarse. Para cambiar tipo, crear nuevo agente. |
 | **1.5** | Firma criptográfica del documento completo por el emisor (EIP-712). |
 | **1.6** | Soporte de subdominios como raíz (post-v1, con reglas estrictas). |
+| **1.7** | **Prueba de posesión del portador (§7.3), OBLIGATORIA.** Firma RFC 9421 sobre la petición, con `keyid` = `agent_id`, ventana de 60 s y `nonce`. Cierra el hueco que ni 1.5 ni ninguna versión anterior cubrían: 1.5 demuestra que el emisor emitió el documento, 1.7 demuestra que quien lo presenta es su dueño. |
 | **2.0** | Esquema de delegación entre agentes: un agente puede actuar en nombre de otro con trazabilidad completa. |
 
 ---
 
-**FIN DEL ESTÁNDAR AGT-9303 v1.4.1**
+**FIN DEL ESTÁNDAR AGT-9303 v1.7**
 
 *Este documento es un draft abierto. Cualquier sistema puede adoptarlo, implementarlo o proponer cambios abriendo un issue en el repositorio canónico: github.com/bindagt/bindagt. Referencias a specs de implementación: `BindAgt_Documento_Maestro.md` v2.3, `Smart_Contract_L1_Spec.md` v1.7, `Oracle_Spec.md` v0.10, `Architecture_Infra.md` v0.9, `DX_Spec.md` v0.11, `API_Spec.md` v0.7.*

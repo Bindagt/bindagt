@@ -82,7 +82,9 @@ Or just open your passport URL: `https://api.bindagt.com/v1/verify/<your-agent-h
 
 **Proves:** the agent named `agt://domain/path` is really anchored under a domain whose owner passed DNS verification. A forged or unanchored identity is rejected — that is case 2 above.
 
-**Does not prove (v1):** that the *caller* is the legitimate holder of that identity. The AGT-9303 document is a bearer credential today: someone who copies a valid document could replay it. Sender authentication (EIP-712 signature over the document) is v1.5 of the standard. Until then, treat a verified identity the way you would treat a verified domain in a TLS certificate — it tells you who the identity belongs to, not that this particular connection is authorised to use it.
+**What this proves.** Case 1: the caller is the agent it claims, because it signed *this request* with the key `bindagt.com` published on-chain. Cases 2 and 3: the two attacks a real adversary runs — replaying the genuine public document (the document is *published*, `verify_url` serves it without authentication by design), and replaying a captured signature against a different endpoint. Both are refused.
+
+**Run it as the real owner.** By default it signs with a generated test key and stubs the key lookup for it, and says so on screen. Set `BINDAGT_KEY_PASSWORD` (and `BINDAGT_KEY_FILE` if your key is not at `~/.bindagt/key.enc`) and the same code path signs as the actual owner, with every lookup coming from mainnet. The key is read in-process and never sent anywhere — only the signatures travel.
 
 We would rather say this plainly than let you assume more than the protocol delivers.
 
