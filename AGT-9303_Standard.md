@@ -1,10 +1,12 @@
 # AGT-9303
 ## Agent Identity Standard
 
-> **Versión:** 1.7.1
+> **Versión:** 1.7.2
 > **Estado:** Draft — Request for Adoption
 > **Repositorio canónico:** github.com/bindagt/bindagt
 > **URL de referencia:** bindagt.com/agt9303
+> **Cambios v1.7.2:** **Corrección de la implementación de referencia, no del estándar.** La API de BindAgt servía documentos con `protocol: "AGT-9303:1.4"` pese a implementar §7.3, lo que por la regla de transición de §11 obligaba a cualquier receptor conforme a tratar nuestros propios agentes como *identificados pero no probados* — y le permitía rechazarlos. Corregido a `"AGT-9303:1.7"`. §7.3 no altera la forma del documento, así que no es un cambio de formato: es el emisor declarando qué versión cumple, que es para lo que existe el campo. La descripción de `protocol` en §4.2 seguía además congelada en `"AGT-9303:1.2"` desde aquella versión; reescrita para explicar qué significa realmente el campo.
+
 > **Cambios v1.7.1:** **Aclaración, sin cambio de protocolo.** §9 y §7.3 advierten ahora de que una `controlKey` no exportable —un Passkey— es incompatible con §7.3: el agente firma cada petición desde un servidor, donde no hay autenticador ni nadie que autorice. La tabla de §9 recomendaba Passkeys como `controlKey` por EIP-7212 sin señalar esta consecuencia, y la implementación de referencia los acuñaba en el registro web, produciendo dominios que nunca podrían probar posesión. Añadida la recomendación de usar claves exportables (`keyType: 0`, secp256k1, la rama que el contrato verifica con `ecrecover`) y la vía de rotación por `initiateTransfer` para dominios ya afectados. No cambia ningún requisito normativo: v1.7 ya exigía la firma; lo que faltaba era decir qué clase de clave puede producirla.
 
 > **Cambios v1.7:** **§7.3 nueva — prueba de posesión del portador, OBLIGATORIA.** Hasta aquí el estándar respondía "¿de quién es este agente?" pero no "¿es su dueño quien me llama?": el documento es público por diseño (`verify_url` sin autenticación), y un documento público no es una credencial — cualquiera puede descargarlo y presentarlo. Desde v1.7 una presentación **DEBE** acompañarse de una firma [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421) sobre la petición, con `keyid` = `agent_id`, ventana `expires` de 60 s y `nonce` obligatorio. Se declara **obligatoria y no recomendada** a propósito: una garantía opcional no es una garantía, y ese es precisamente el defecto que este estándar señala en otros. No se define formato de firma propio. §7.3.3 declara la caché de nonces RECOMENDADA y explica con precisión qué queda expuesto sin ella. §7.3.4 acota qué NO demuestra. §9 añade RFC 9421 a la tabla de interoperabilidad. §11 explica que la transición se resuelve por versión declarada, nunca relajando el requisito. §13 añade la entrada 1.7. **Nota importante:** 1.5 (firma del emisor) y 1.7 resuelven problemas distintos — 1.5 demuestra que BindAgt emitió el documento, 1.7 demuestra que quien lo presenta es su dueño; ninguna sustituye a la otra.
@@ -96,7 +98,7 @@ Contiene los datos de identificación del agente. Permanentes una vez registrado
 | Campo | Tipo | Obligatorio | Descripción |
 |---|---|---|---|
 | `agent_id` | string | Sí | Identificador completo del agente. Formato: `agt://dominio/path`. Único, estable, no cambia una vez asignado. |
-| `protocol` | string | Sí | Siempre `"AGT-9303:1.2"` en esta versión. Identifica el estándar y versión. |
+| `protocol` | string | Sí | La versión del estándar que **implementa el emisor**, no la antigüedad del documento. `"AGT-9303:1.7"` para un emisor que cumple §7.3. §11 lo hace determinante: un receptor **DEBE** tratar una presentación que declare menos de 1.7 como *identificada pero no probada*, y **PUEDE** rechazarla. Un emisor que implementa §7.3 y declara menos se degrada a sí mismo. |
 | `issuer` | string | Sí | Dominio del sistema que emitió este documento. `"bindagt.com"` para registros BindAgt; el dominio del oracle de tercero en otros casos. |
 | `domain` | string | Sí | Dominio raíz verificado. Ejemplo: `"apple.com"`. Solo dominios raíz; no se admiten subdominios en v1. |
 | `agent_path` | string | Sí | Ruta del agente bajo el dominio raíz. Ejemplo: `"siri"`, `"customer-support"`, `"api-finance"`. Definida libremente por el propietario del dominio. |
