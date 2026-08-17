@@ -25,31 +25,86 @@ That call reads the public registry directly. Verification is free, open, and pe
 
 ---
 
+![The impostor test: the owner is accepted, and three ways of faking it are refused](assets/demo/impostor-test-REAL-v1.gif)
+
+<sub>Recorded against mainnet with the domain's real key — no test mode. Case 2 is the one to watch: the attacker holds the **genuine** identity document, downloaded from the public URL, and is still refused.</sub>
+
+---
+
 ## Come break it
 
-Our agent's identity document is **public**. `verify_url` serves it to anyone, with no authentication, by design — that is what keeps verification free.
+Two commands. Nothing to install, no account, no clone. Against mainnet and the
+live API.
 
-Download it right now:
+`agt://aiaam.xyz/id` is a real agent on a real domain. Its identity document is
+**public** — `verify_url` serves it to anyone, unauthenticated, by design. That
+is what keeps verification free. Take it:
 
 ```bash
-curl https://api.bindagt.com/v1/verify/0xb2069e0c4a378a182a682d33ab7f59fcb38c7f15e299f4d3b196a5898e2fe07a
+DOC=$(curl -s https://api.bindagt.com/v1/verify/0x84ac9884ae27a749e34483dcc01f2a46e8b05c53ba9684cf9362607c66b8f8fb \
+  | base64 | tr -d '\n' | tr '+/' '-_' | tr -d '=')
 ```
 
-That is the genuine article — the same bytes our own agent presents. Now try to be us with it.
+Those are the genuine bytes, the same ones that agent presents. Now be it:
+
+```bash
+curl -s -X POST https://api.bindagt.com/v1/demo/guard \
+  -H "Content-Type: application/json" -H "AGT-Identity: $DOC" \
+  -d '{"hello":"world"}'
+```
+
+```json
+{
+  "accepted": false,
+  "code": "missing_possession_signature",
+  "reason": "The document is real, but nothing proves you hold this domain's key. AGT-9303 §7.3 requires a signature over this request.",
+  "agentId": "agt://aiaam.xyz/id",
+  "reached": "identity_verified"
+}
+```
+
+`identity_verified` is the important word. The verifier agreed the document is
+authentic and the domain is in good standing — and refused you anyway.
+
+Now watch the owner make the same call, signed with the domain's key:
+
+```bash
+curl -s -X POST https://api.bindagt.com/demo-agent/call \
+  -H "Content-Type: application/json" -d "{\"document\":\"$DOC\"}"
+```
+
+```json
+{
+  "signed": true,
+  "verdict": { "accepted": true, "code": "accepted", "reached": "possession_checked" },
+  "covered": { "method": "POST", "url": "https://api.bindagt.com/v1/demo/guard", "expiresInSeconds": 60 }
+}
+```
+
+Same document. Same endpoint. Opposite answer. **Holding the document proves
+nothing** — under AGT-9303 §7.3 the caller signs each individual request with
+the domain's key (RFC 9421), and that signature covers this method, this URL and
+this body for 60 seconds. Copy it and you are holding someone else's expired
+proof of someone else's request.
+
+Prefer a browser? **[aiaam.xyz](https://aiaam.xyz)** does the same thing with
+buttons, and lets you type any `agt://` identifier to see what the registry
+actually says about it.
+
+<details>
+<summary>Run the four cases locally, including replay against a different path</summary>
 
 ```bash
 git clone https://github.com/bindagt/bindagt && cd bindagt/examples/agent-to-agent
+npm install
 node demo.mjs
 ```
 
 ```
-TEST MODE. Signing with a generated key, and the key lookup for it is stubbed.
-Identity and domain status still come from mainnet.
+1. The owner calls — presentAs("agt://aiaam.xyz/id")
+   → ACCEPTED  possession proven
 
-1. The owner calls — presentAs("agt://bindagt.com/hello")
-   → ACCEPTED  agt://bindagt.com/hello · possession proven
-
-2. An attacker replays the REAL document, downloaded from the public verify_url
+2. An attacker replays the REAL document from the public verify_url
    → REJECTED  missing_possession_signature
 
 3. An attacker captures a signed request and replays it against /admin
@@ -59,13 +114,26 @@ Identity and domain status still come from mainnet.
    → REJECTED  missing_header
 ```
 
-Without the domain's key you get the banner above: the demo generates a key so
-you can still run it, and identity and domain standing are read from mainnet
-either way. The owner runs the same file unchanged with `BINDAGT_KEY_PASSWORD`
-set. Case 2 is the one to watch, and it does not depend on which key is used —
-the attacker has no key at all.
+Without the domain's private key the demo prints a `TEST MODE` banner and signs
+with a generated key, stubbing the lookup for that key only; identity and domain
+standing still come from mainnet. Cases 2, 3 and 4 do not depend on which key is
+used — the attacker has no key at all. Case 1 needs the real key, which is why
+the two curl commands above are the honest version of it: those run against the
+deployed agent, signing with the actual key `aiaam.xyz` registered on-chain.
 
-**Holding the document proves nothing.** Under AGT-9303 §7.3 the caller signs each individual request with the domain's key (RFC 9421), and that signature is valid for 60 seconds against that one request. A copied document, a captured header, a replayed call against a different path — all refused.
+</details>
+
+**A note on which agent to test with.** Use `agt://aiaam.xyz/id` for anything
+involving a signature. `agt://bindagt.com/hello` is anchored and verifiable, but
+its control key is a **Passkey** (`keyType 1`), whose private half cannot leave
+the authenticator that created it — so it can prove who it is and can never
+prove possession. You do not have to take our word for that either:
+
+```bash
+curl -s "https://api.bindagt.com/v1/lookup?agent=agt://bindagt.com/hello" \
+  | grep -o 'canSignPossessionProofs":[^,}]*'
+# canSignPossessionProofs":false
+```
 
 Until 29 July 2026, case 2 passed. We found it in our own review, stopped the launch, and built §7.3. If you find the next one, open an issue — we would rather hear it from you than from Hacker News.
 
@@ -145,17 +213,19 @@ Each of these is a reasonable choice, and we adopt two of them.
 
 - **`did:web`** — publish your key at a URL on your own site. Free, no new authority, works today, and the honest baseline. What it cannot do is tell you what the key was yesterday: there is no history, no revocation trail, and if an attacker owns the web server they own the key file too. BindAgt records *which key, and since when*, somewhere the compromised server does not control.
 - **Sigstore / Rekor** — the real architectural neighbour: a mature, tamper-evident transparency log. It is built for signing software artefacts, not for agent identity rooted in DNS with a lifecycle (suspension, expiry, transfer behind a time-lock). We claim no novelty over Rekor.
-- **A2A (Agent2Agent)** — the channel agents talk over. Not a competitor; we speak it. `verifyAgentCard()` bridges the two. A2A moves the message, BindAgt says whose key signed it.
+- **A2A (Agent2Agent)** — the channel agents talk over. Not a competitor; we speak it. `verifyAgentCard()` bridges the two. A2A carries the call, BindAgt says whose key signed it.
 - **SPIFFE** — secures workloads *inside* one organisation. BindAgt verifies identity *across* organisations with no prior relationship.
 - **ERC-8004** — mixes identity with reputation scoring. BindAgt refuses reputation by design: origin is a fact, reputation is an opinion.
 
-In one line: *others prove the message was not altered; BindAgt proves whose key signed it, and whether that key has ever changed.*
+In one line: *others prove the request was not altered; BindAgt proves whose key signed it, and whether that key has ever changed.*
 
 ## What BindAgt does not do
 
 - It does not tell you an agent is trustworthy, competent, or safe. Only that it is who it says it is.
 - It does not do reputation, ranking or scoring, and it never will.
 - Ephemeral delegated agents are specified in AGT-9303 §6 but **not implemented** — the SDK rejects them, which is the behaviour the spec requires of a receiver that does not support them.
+- **It binds an identity to a request, not to a message.** §7.3 is RFC 9421 — *HTTP Message Signatures*. A system receiving an HTTP call can verify possession, and so can a chat platform at the moment a bot connects. **A person reading an email or a chat message cannot**, and we are not going to pretend otherwise: the sender is gone by the time you read it, so there is nobody left to demand a fresh signature from. A signature over the content instead would travel with the content — forward the message and it still verifies — which is the bearer credential this whole project exists to replace. Worth saying plainly: nobody verifies cryptography by hand anyway. You have never inspected a TLS certificate chain; your browser does it and shows you a padlock. The check exists here today; the padlock does not, because no mail or chat client has integrated it yet.
+- **It cannot protect a domain that never registered.** If nobody has registered `amazon.com`, a bot presenting an "amazon.com agent passport" is presenting something that does not exist — anyone can establish that in one call, and that dismantles the impostor. But nothing stops the claim from being made in the first place. And `amaz0n.com` with a zero registers perfectly well: you still have to read the domain, exactly as with URLs today. No registry fixes that.
 
 ## Status
 

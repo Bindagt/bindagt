@@ -22,7 +22,16 @@ const r = (s) => `\x1b[31m${s}\x1b[0m`;
 const y = (s) => `\x1b[33m${s}\x1b[0m`;
 const dim = (s) => `\x1b[2m${s}\x1b[0m`;
 
-const AGENT_ID = process.env.BINDAGT_DEMO_AGENT ?? "agt://bindagt.com/hello";
+// aiaam.xyz, not bindagt.com/hello, and the difference is not cosmetic: this
+// demo's headline case is "the owner signs and is accepted", and
+// agt://bindagt.com/hello CANNOT sign. Its control key is a Passkey (keyType 1)
+// whose private half never leaves the authenticator that made it — the registry
+// says so itself, canSignPossessionProofs: false. With that default the case 1
+// line only ever printed ACCEPTED because TEST MODE stubs the key lookup, so the
+// demo showed a signature that is impossible on mainnet. aiaam.xyz holds an
+// exportable secp256k1 key (keyType 0) and is the only domain that can really
+// sign today, which makes case 1 true with the real key and honest without it.
+const AGENT_ID = process.env.BINDAGT_DEMO_AGENT ?? "agt://aiaam.xyz/id";
 
 // ── Signing key ──────────────────────────────────────────────────────────────
 let signer, keyType, testControlKey = null;
